@@ -1,5 +1,13 @@
 import { serializeError } from "serialize-error";
 
+const CONDITIONAL_REQUEST_HEADERS = [
+  "If-Match",
+  "If-Modified-Since",
+  "If-None-Match",
+  "If-Range",
+  "If-Unmodified-Since",
+];
+
 function hasEsiSurrogateControl(
   response: Response,
   headerName: string,
@@ -284,8 +292,13 @@ export class Esi {
             const isSameOrigin =
               new URL(parentRequest.url).origin === esiUrl.origin;
             const headers = isSameOrigin
-              ? parentRequest.headers
+              ? new Headers(parentRequest.headers)
               : new Headers();
+            // The parent's validators describe the parent, so an include that
+            // matched them would answer 304 without a body to insert.
+            for (const header of CONDITIONAL_REQUEST_HEADERS) {
+              headers.delete(header);
+            }
             esiRequest = new Request(esiUrl, {
               headers,
             });
