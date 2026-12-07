@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Esi } from "../src/index";
 import { createEsiResponse, getUrlString } from "./helpers";
 
-describe("bufferEsiResponses", () => {
+const page = '<p>Before</p><esi:include src="/included" /><p>After</p>';
+const expectedBody = "<p>Before</p><p>Included</p><p>After</p>";
+
+describe("maxBufferedBytes", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("runs every include before returning the response", async () => {
+  it("runs every include before returning a response that fits", async () => {
     const fetchedUrls: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -17,20 +20,38 @@ describe("bufferEsiResponses", () => {
       }),
     );
     const { response, request } = createEsiResponse(
-      '<p>Before</p><esi:include src="/included" /><p>After</p>',
+      page,
       "https://example.com/page",
     );
 
     const result = await new Esi({
       shim: true,
-      bufferEsiResponses: true,
+      maxBufferedBytes: 1024,
     }).parseResponse(response, [request]);
 
     expect(fetchedUrls).toEqual(["https://example.com/included"]);
-    const expectedBody = "<p>Before</p><p>Included</p><p>After</p>";
     expect(result.headers.get("content-length")).toBe(
       String(new TextEncoder().encode(expectedBody).byteLength),
     );
+    expect(await result.text()).toBe(expectedBody);
+  });
+
+  it("streams the whole body when it outgrows the limit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<p>Included</p>")),
+    );
+    const { response, request } = createEsiResponse(
+      page,
+      "https://example.com/page",
+    );
+
+    const result = await new Esi({
+      shim: true,
+      maxBufferedBytes: 4,
+    }).parseResponse(response, [request]);
+
+    expect(result.headers.get("content-length")).toBeNull();
     expect(await result.text()).toBe(expectedBody);
   });
 
@@ -57,7 +78,7 @@ describe("bufferEsiResponses", () => {
     });
 
     const result = await new Esi({
-      bufferEsiResponses: true,
+      maxBufferedBytes: 1024,
     }).parseResponse(response, [new Request("https://example.com/page")]);
 
     expect(result).toBe(response);

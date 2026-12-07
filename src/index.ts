@@ -86,6 +86,80 @@ function shimEsiTags(html: string, tag: string): string {
     .replace(/<\/esi:include>/gi, `</${tag}>`);
 }
 
+async function bufferResponse(
+  response: Response,
+  maxBufferedBytes: number,
+): Promise<Response> {
+  const reader = response.body!.getReader();
+  const bufferedChunks: Uint8Array[] = [];
+  let bufferedByteLength = 0;
+
+  while (bufferedByteLength <= maxBufferedBytes) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      const bufferedResponse = new Response(
+        concatChunks(bufferedChunks, bufferedByteLength),
+        response,
+      );
+      bufferedResponse.headers.set(
+        "content-length",
+        String(bufferedByteLength),
+      );
+
+      return bufferedResponse;
+    }
+
+    bufferedChunks.push(value);
+    bufferedByteLength += value.byteLength;
+  }
+
+  // Copy from the caller's async context, so includes keep its context.
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  void streamRemainingChunks(bufferedChunks, reader, writable.getWriter());
+
+  return new Response(readable, response);
+}
+
+async function streamRemainingChunks(
+  bufferedChunks: Uint8Array[],
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  writer: WritableStreamDefaultWriter<Uint8Array>,
+): Promise<void> {
+  try {
+    for (const chunk of bufferedChunks) {
+      await writer.write(chunk);
+    }
+
+    for (;;) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        break;
+      }
+
+      await writer.write(value);
+    }
+
+    await writer.close();
+  } catch (error) {
+    await reader.cancel(error).catch(() => {});
+    await writer.abort(error).catch(() => {});
+  }
+}
+
+function concatChunks(chunks: Uint8Array[], byteLength: number): Uint8Array {
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return bytes;
+}
+
 function log(value: unknown, level: "error" | "warn" | "info" | "log" = "log") {
   console[level]("[esi-html-rewriter]", serializeError(value));
 }
@@ -95,7 +169,7 @@ export interface EsiOptions {
   maxDepth: number;
   allowedUrlPatterns: URLPattern[];
   shim: boolean;
-  bufferEsiResponses: boolean;
+  maxBufferedBytes: number;
   onError?: (context: EsiErrorContext) => void;
   /**
    * Surrogate Delegation - if true and the request has valid Surrogate-Capability headers
@@ -129,7 +203,7 @@ export class Esi {
   public readonly maxDepth: number;
   public readonly allowedUrlPatterns: URLPattern[];
   public readonly shim: boolean;
-  public readonly bufferEsiResponses: boolean;
+  public readonly maxBufferedBytes: number;
   private readonly onError: (context: EsiErrorContext) => void;
   private readonly surrogateDelegation: boolean | string[];
   private readonly surrogateControlHeader: string;
@@ -140,7 +214,7 @@ export class Esi {
     this.contentTypes = options.contentTypes ?? ["text/html", "text/plain"];
     this.allowedUrlPatterns = options.allowedUrlPatterns ?? [new URLPattern()];
     this.shim = options.shim ?? false;
-    this.bufferEsiResponses = options.bufferEsiResponses ?? false;
+    this.maxBufferedBytes = options.maxBufferedBytes ?? 0;
     this.surrogateDelegation = options.surrogateDelegation ?? false;
     this.surrogateControlHeader =
       options.surrogateControlHeader ?? "Surrogate-Control";
@@ -262,18 +336,11 @@ export class Esi {
     // Remove Surrogate-Control header as it's an internal processing directive
     transformedResponse.headers.delete(this.surrogateControlHeader);
 
-    if (!this.bufferEsiResponses) {
+    if (this.maxBufferedBytes <= 0 || !transformedResponse.body) {
       return transformedResponse;
     }
 
-    const bufferedBody = await transformedResponse.arrayBuffer();
-    const bufferedResponse = new Response(bufferedBody, transformedResponse);
-    bufferedResponse.headers.set(
-      "content-length",
-      String(bufferedBody.byteLength),
-    );
-
-    return bufferedResponse;
+    return bufferResponse(transformedResponse, this.maxBufferedBytes);
   }
 
   async handleRequest(
