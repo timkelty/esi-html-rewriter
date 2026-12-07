@@ -206,6 +206,7 @@ export interface EsiErrorContext {
   element: Element;
   source: Response;
   request: Request | null;
+  response: Response | null;
 }
 
 export class Esi {
@@ -280,6 +281,7 @@ export class Esi {
       .on(selector, {
         element: async (element: Element) => {
           let esiRequest: Request | null = null;
+          let esiResponse: Response | null = null;
 
           try {
             const src = element.getAttribute("src");
@@ -309,7 +311,7 @@ export class Esi {
               });
             }
 
-            const esiResponse = await this.handleRequest(esiRequest, context);
+            esiResponse = await this.handleRequest(esiRequest, context);
 
             if (!esiResponse.ok) {
               throw new Error("ESI include response not OK", {
@@ -333,6 +335,7 @@ export class Esi {
               element,
               source: response,
               request: esiRequest,
+              response: esiResponse,
             });
           }
         },
