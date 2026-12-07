@@ -95,6 +95,7 @@ export interface EsiOptions {
   maxDepth: number;
   allowedUrlPatterns: URLPattern[];
   shim: boolean;
+  bufferEsiResponses: boolean;
   onError?: (context: EsiErrorContext) => void;
   /**
    * Surrogate Delegation - if true and the request has valid Surrogate-Capability headers
@@ -128,6 +129,7 @@ export class Esi {
   public readonly maxDepth: number;
   public readonly allowedUrlPatterns: URLPattern[];
   public readonly shim: boolean;
+  public readonly bufferEsiResponses: boolean;
   private readonly onError: (context: EsiErrorContext) => void;
   private readonly surrogateDelegation: boolean | string[];
   private readonly surrogateControlHeader: string;
@@ -138,6 +140,7 @@ export class Esi {
     this.contentTypes = options.contentTypes ?? ["text/html", "text/plain"];
     this.allowedUrlPatterns = options.allowedUrlPatterns ?? [new URLPattern()];
     this.shim = options.shim ?? false;
+    this.bufferEsiResponses = options.bufferEsiResponses ?? false;
     this.surrogateDelegation = options.surrogateDelegation ?? false;
     this.surrogateControlHeader =
       options.surrogateControlHeader ?? "Surrogate-Control";
@@ -259,7 +262,18 @@ export class Esi {
     // Remove Surrogate-Control header as it's an internal processing directive
     transformedResponse.headers.delete(this.surrogateControlHeader);
 
-    return transformedResponse;
+    if (!this.bufferEsiResponses) {
+      return transformedResponse;
+    }
+
+    const bufferedBody = await transformedResponse.arrayBuffer();
+    const bufferedResponse = new Response(bufferedBody, transformedResponse);
+    bufferedResponse.headers.set(
+      "content-length",
+      String(bufferedBody.byteLength),
+    );
+
+    return bufferedResponse;
   }
 
   async handleRequest(

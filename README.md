@@ -80,6 +80,7 @@ The parser supports the following options:
 - `maxDepth`: Maximum recursion depth for nested ESI includes (default: `5`)
 - `allowedUrlPatterns`: Array of `URLPattern` objects to restrict which URLs can be included (default: `[new URLPattern()]` - allows all URLs)
 - `shim`: When `true`, replaces `<esi:include />` tags with `<esi-include></esi-include>` to work around compatibility flag issues (default: `false`)
+- `bufferEsiResponses`: When `true`, a processed response is returned fully buffered with a `Content-Length` header, so every include has run before you send it. Responses that aren't processed are returned unchanged. (default: `false`, which streams the processed body and runs includes as it is read)
 - `onError`: Optional callback function `(context: EsiErrorContext) => void` for custom error handling. Default behavior removes the element and logs the error.
 - `surrogateDelegation`: Surrogate Delegation - if `true` and the request has valid `Surrogate-Capability` headers indicating a downstream surrogate can handle ESI, the response will be returned without processing. If an array of strings, each string is treated as an IP address. Delegation only occurs if the connecting IP (`CF-Connecting-IP`) matches one of the provided IPs. (default: `false`)
 - `surrogateControlHeader`: Name of the header to check for Surrogate-Control. Useful when Cloudflare prioritizes Surrogate-Control over Cache-Control. (default: `"Surrogate-Control"`)
