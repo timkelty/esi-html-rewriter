@@ -126,6 +126,8 @@ async function streamRemainingChunks(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   writer: WritableStreamDefaultWriter<Uint8Array>,
 ): Promise<void> {
+  writer.closed.catch((error: unknown) => reader.cancel(error).catch(() => {}));
+
   try {
     for (const chunk of bufferedChunks) {
       await writer.write(chunk);
