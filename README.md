@@ -108,7 +108,7 @@ const esi = new Esi({
 
 The error context includes `error`, `element`, `source`, `request`, and `response`. `source` is the response being rewritten, suitable for inspecting response metadata like headers and status. If your handler needs to consume its body or mutate its headers, clone it first. `request` is `null` when the include request could not be created. `response` is the include's response, such as one with a non-OK status, and `null` when the include failed before it got one.
 
-Same-origin includes forward the parent request's headers, except its conditional headers (`If-Match`, `If-Modified-Since`, `If-None-Match`, `If-Range`, and `If-Unmodified-Since`). Those validators describe the parent, so an include that matched them would answer `304 Not Modified` with no body to insert.
+Same-origin includes forward the parent request's headers, except its conditional headers (`If-Match`, `If-Modified-Since`, `If-None-Match`, `If-Range`, and `If-Unmodified-Since`) and `Range`. Those headers describe the parent, so an include could answer `304 Not Modified` with no body to insert, or `206 Partial Content` with only part of the fragment.
 
 ### Security and Recursion Examples
 

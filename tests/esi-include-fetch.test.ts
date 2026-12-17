@@ -70,7 +70,7 @@ describe("ESI include fetch", () => {
     );
   });
 
-  it("should not forward the parent's conditional headers to includes", async () => {
+  it("should not forward the parent's conditional and range headers to includes", async () => {
     const html = '<html><body><esi:include src="/fragment" /></body></html>';
 
     let capturedRequest: Request | null = null;
@@ -79,6 +79,12 @@ describe("ESI include fetch", () => {
       // A cache answers a request with matching validators with 304 and no body.
       if (capturedRequest?.headers.has("If-Modified-Since")) {
         return new Response(null, { status: 304 });
+      }
+      if (capturedRequest?.headers.has("Range")) {
+        return new Response("<p>Frag", {
+          status: 206,
+          headers: { "Content-Type": "text/html" },
+        });
       }
       return new Response("<p>Fragment</p>", {
         headers: { "Content-Type": "text/html" },
@@ -99,6 +105,7 @@ describe("ESI include fetch", () => {
         "If-None-Match": '"parent"',
         "If-Range": '"parent"',
         "If-Unmodified-Since": "Fri, 04 Dec 2026 16:58:42 GMT",
+        Range: "bytes=0-7",
         "X-Parent-Request": "yes",
       },
     });
@@ -110,7 +117,7 @@ describe("ESI include fetch", () => {
     expect(text).toContain("<p>Fragment</p>");
     expect(capturedRequest).not.toBeNull();
     expect([...capturedRequest!.headers.keys()]).not.toEqual(
-      expect.arrayContaining([expect.stringMatching(/^if-/)]),
+      expect.arrayContaining([expect.stringMatching(/^(if-|range$)/)]),
     );
     expect(capturedRequest!.headers.get("X-Parent-Request")).toBe("yes");
     expect(request.headers.get("If-Modified-Since")).toBe(
