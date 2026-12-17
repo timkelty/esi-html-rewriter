@@ -70,6 +70,61 @@ describe("ESI include fetch", () => {
     );
   });
 
+  it("should not forward the parent's conditional and range headers to includes", async () => {
+    const html = '<html><body><esi:include src="/fragment" /></body></html>';
+
+    let capturedRequest: Request | null = null;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      capturedRequest = input instanceof Request ? input.clone() : null;
+      // A cache answers a request with matching validators with 304 and no body.
+      if (capturedRequest?.headers.has("If-Modified-Since")) {
+        return new Response(null, { status: 304 });
+      }
+      if (capturedRequest?.headers.has("Range")) {
+        return new Response("<p>Frag", {
+          status: 206,
+          headers: { "Content-Type": "text/html" },
+        });
+      }
+      return new Response("<p>Fragment</p>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    });
+    globalThis.fetch = mockFetch;
+
+    const response = new Response(html, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Surrogate-Control": 'content="ESI/1.0"',
+      },
+    });
+    const request = new Request("https://example.com/page", {
+      headers: {
+        "If-Match": '"parent"',
+        "If-Modified-Since": "Fri, 04 Dec 2026 16:58:42 GMT",
+        "If-None-Match": '"parent"',
+        "If-Range": '"parent"',
+        "If-Unmodified-Since": "Fri, 04 Dec 2026 16:58:42 GMT",
+        Range: "bytes=0-7",
+        "X-Parent-Request": "yes",
+      },
+    });
+
+    const esi = new Esi({ shim: true });
+    const result = await esi.parseResponse(response, [request]);
+    const text = await result.text();
+
+    expect(text).toContain("<p>Fragment</p>");
+    expect(capturedRequest).not.toBeNull();
+    expect([...capturedRequest!.headers.keys()]).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(if-|range$)/)]),
+    );
+    expect(capturedRequest!.headers.get("X-Parent-Request")).toBe("yes");
+    expect(request.headers.get("If-Modified-Since")).toBe(
+      "Fri, 04 Dec 2026 16:58:42 GMT",
+    );
+  });
+
   it("should handle errors from fetch", async () => {
     const html =
       '<html><body><esi:include src="https://example.com/error" /></body></html>';

@@ -182,6 +182,7 @@ describe("error handling", () => {
     }
     expect(contextArg.request.url).toBe("https://example.com/missing?via=esi");
     expect(contextArg.request.headers.get("X-Parent-Request")).toBe("yes");
+    expect(contextArg.response?.status).toBe(404);
     expect(text).not.toContain("<esi-include");
   });
 
@@ -212,6 +213,7 @@ describe("error handling", () => {
     const contextArg = capturedContext;
 
     expect(contextArg.request).toBeNull();
+    expect(contextArg.response).toBeNull();
     expect(contextArg.source.headers.get("Content-Type")).toBe(
       "text/html; charset=utf-8",
     );

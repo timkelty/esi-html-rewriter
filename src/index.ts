@@ -1,5 +1,14 @@
 import { serializeError } from "serialize-error";
 
+const PARENT_ONLY_REQUEST_HEADERS = [
+  "If-Match",
+  "If-Modified-Since",
+  "If-None-Match",
+  "If-Range",
+  "If-Unmodified-Since",
+  "Range",
+];
+
 function hasEsiSurrogateControl(
   response: Response,
   headerName: string,
@@ -198,6 +207,7 @@ export interface EsiErrorContext {
   element: Element;
   source: Response;
   request: Request | null;
+  response: Response | null;
 }
 
 export class Esi {
@@ -272,6 +282,7 @@ export class Esi {
       .on(selector, {
         element: async (element: Element) => {
           let esiRequest: Request | null = null;
+          let esiResponse: Response | null = null;
 
           try {
             const src = element.getAttribute("src");
@@ -284,8 +295,13 @@ export class Esi {
             const isSameOrigin =
               new URL(parentRequest.url).origin === esiUrl.origin;
             const headers = isSameOrigin
-              ? parentRequest.headers
+              ? new Headers(parentRequest.headers)
               : new Headers();
+            // The parent's validators and range describe the parent, so an
+            // include would answer 304 with no body or 206 with part of one.
+            for (const header of PARENT_ONLY_REQUEST_HEADERS) {
+              headers.delete(header);
+            }
             esiRequest = new Request(esiUrl, {
               headers,
             });
@@ -296,7 +312,7 @@ export class Esi {
               });
             }
 
-            const esiResponse = await this.handleRequest(esiRequest, context);
+            esiResponse = await this.handleRequest(esiRequest, context);
 
             if (!esiResponse.ok) {
               throw new Error("ESI include response not OK", {
@@ -320,6 +336,7 @@ export class Esi {
               element,
               source: response,
               request: esiRequest,
+              response: esiResponse,
             });
           }
         },
